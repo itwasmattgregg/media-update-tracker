@@ -1,36 +1,197 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Media Update Tracker
 
-## Getting Started
+Track bands, TV shows, movies, and books you care about. Once a week, the app checks public APIs and any custom sources you've added, stores what it learns as a timeline of events, and shows you what's new — without duplicate updates.
 
-First, run the development server:
+Built for personal use first: low cost to run, SQLite for simplicity, and a clear path to Postgres later if you publish it.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## What it does
+
+- **Track items** — bands, TV shows, movies, and books
+- **Save your location** (city + country) so concert dates can be filtered to your town
+- **Run a weekly ingest job** that fetches updates and normalizes them into events
+- **De-duplicate updates** so the same announcement from multiple sources doesn't create multiple notifications
+- **Mark events seen/unseen** and get per-item status like "no new news" or "Season 2 will release on …"
+
+Push notifications and email are not implemented yet — this is an in-app timeline for now.
+
+## Features by media type
+
+| Type | What we check | Example events |
+|------|---------------|----------------|
+| **Band** | [Bandsintown](https://www.bandsintown.com/) (concerts in your city), [MusicBrainz](https://musicbrainz.org/) (albums) | Concert in Austin, album upcoming, album released |
+| **TV show** | [TMDB](https://www.themoviedb.org/) | Show status, season announced, release date set, season released |
+| **Movie** | TMDB | Upcoming release, released |
+| **Book** | [Google Books](https://developers.google.com/books) | Publication date set, upcoming, released |
+
+You can also attach **custom sources** per item:
+
+- **RSS/Atom** feeds (news, announcements)
+- **iCal (`.ics`)** calendars (tour dates)
+- **Page-change scraping** — stores a baseline hash and emits an event when a whitelisted page's content changes (best-effort; may break if the site changes layout)
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph weekly [Weekly ingest]
+    Worker[weekly.ts]
+    APIs[TMDB / MusicBrainz / Bandsintown / Google Books]
+    Custom[RSS / iCal / scrape]
+    Worker --> APIs
+    Worker --> Custom
+  end
+
+  subgraph db [SQLite]
+    Items[tracked_items]
+    Events[events]
+    States[event_states]
+  end
+
+  subgraph ui [Next.js app]
+    Dashboard[Dashboard]
+    Detail[Item detail + timeline]
+  end
+
+  Worker --> Events
+  Dashboard --> Items
+  Detail --> Events
+  Detail --> States
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. You add items and optional custom source URLs in the UI.
+2. The weekly worker (`npm run ingest:weekly`) loads each item, calls the relevant providers, and upserts **events**.
+3. Events are deduplicated by a **canonical hash** per tracked item — if the same update is seen again, `last_seen_at` is refreshed but no duplicate row is created.
+4. The UI shows unseen counts and lets you mark events as seen.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Deleting a tracked item cascades to its identities, sources, events, and seen-state.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Tech stack
 
-## Learn More
+- [Next.js](https://nextjs.org/) (App Router)
+- [SQLite](https://www.sqlite.org/) + [Drizzle ORM](https://orm.drizzle.team/)
+- [Tailwind CSS](https://tailwindcss.com/)
+- Weekly job via [tsx](https://github.com/privatenumber/tsx) (designed to run on a schedule, e.g. [Fly.io Machines cron](https://fly.io/docs/launch/schedule-tasks-with-machines/))
 
-To learn more about Next.js, take a look at the following resources:
+## Requirements
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Node.js 20+
+- npm
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Getting started
 
-## Deploy on Vercel
+```bash
+git clone <your-repo-url>
+cd media-update-tracker
+npm install
+cp .env.example .env
+npm run db:migrate
+npm run dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Open [http://localhost:3000](http://localhost:3000).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### First-time setup
+
+1. **Set your location** on the dashboard (used for concert matching).
+2. **Add tracked items** — e.g. a band, show, movie, or book title.
+3. **Optional:** add custom RSS/iCal/scrape sources on an item.
+4. **Optional:** set `TMDB_API_KEY` in `.env` if you track TV shows or movies (see below).
+5. **Run the ingest job** manually to populate events:
+
+   ```bash
+   npm run ingest:weekly
+   ```
+
+6. Click an item to view its timeline and mark updates as seen.
+
+## Environment variables
+
+Copy `.env.example` to `.env` in **this project's root** (not another repo's `.env`).
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `DATABASE_URL` | No | SQLite file path. Default: `./data/app.db` |
+| `TMDB_API_KEY` | For TV/movies | TMDB **v3 API key** (Settings → API → "API Key (v3 auth)"). **Not** the read access token. |
+| `BANDSINTOWN_APP_ID` | No | Bandsintown app ID for concert lookups. Default: `media-update-tracker` |
+| `MUSICBRAINZ_USER_AGENT` | No | Identifying user-agent for MusicBrainz. Default: `media-update-tracker/0.1 (personal project)`. Set something like `MyApp/1.0 (you@example.com)` for production use. |
+
+Example `.env`:
+
+```env
+DATABASE_URL=./data/app.db
+TMDB_API_KEY=your_v3_api_key_here
+```
+
+## Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start the Next.js dev server |
+| `npm run build` | Production build |
+| `npm run start` | Run production server |
+| `npm run db:migrate` | Apply Drizzle migrations |
+| `npm run db:generate` | Generate a new migration after schema changes |
+| `npm run db:studio` | Open Drizzle Studio |
+| `npm run ingest:weekly` | Run the weekly update job locally |
+
+## Weekly ingest logging
+
+The ingest script logs structured JSON to stdout. Useful messages:
+
+- `weekly_ingest_start` — includes `envFile`, `tmdbConfigured`, and item count
+- `tmdb_request_ok` / `tmdb_request_failed` — per TMDB API call
+- `tmdb_ingest_ok` — success with `eventsWritten`, `status`, `seasonCount` (TV)
+- `tmdb_skipped` — `TMDB_API_KEY` not set
+
+If TMDB isn't working, check that the key is in **this** project's `.env` and that you're using the v3 API key.
+
+## Provider identity / disambiguation
+
+Auto-search can pick the wrong show, movie, or artist when names collide. On an item's detail page you can add a **provider identity** manually, e.g.:
+
+- `tmdb` + `tv:12345` or `movie:67890`
+- `musicbrainz` + artist ID
+- `googlebooks` + volume ID
+
+Identities are cached so the weekly job doesn't re-search every run.
+
+## Project structure
+
+```
+src/
+  app/              # Next.js UI + server actions
+  db/               # Drizzle schema, client, queries
+  ingest/
+    providers/      # TMDB, band, books connectors
+    sources/        # RSS, iCal, scrape adapters
+    upsertEvents.ts # Canonical de-dupe upsert
+  worker/
+    weekly.ts       # Weekly ingest entrypoint
+drizzle/            # SQL migrations
+data/               # SQLite database (gitignored)
+```
+
+## Deployment notes
+
+This app is designed to be cheap on something like [Fly.io](https://fly.io/):
+
+- Run **one instance** while on SQLite (single-writer).
+- Mount a **volume** at `./data` for the SQLite file.
+- Schedule `npm run ingest:weekly` once per week (Fly Machines cron or similar).
+- When you need multi-user scale or concurrent writes, migrate to Postgres — the schema is kept portable.
+
+## Current limitations
+
+- Single demo user (no auth yet)
+- Book tracking resolves a specific title via Google Books; automatic "next book in a series" detection is not implemented
+- Scraping is generic page-change detection, not site-specific adapters for Instagram etc.
+- No push notifications or email
+- TMDB/Bandsintown/MusicBrainz rate limits and ToS apply — be polite with the weekly schedule
+
+## Contributing
+
+Issues and PRs welcome. If you add a provider or scraper adapter, keep it isolated under `src/ingest/` and ensure events go through the canonical hash upsert in `upsertEvents.ts`.
+
+## License
+
+[MIT](LICENSE)
