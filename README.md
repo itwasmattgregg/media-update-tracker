@@ -4,6 +4,9 @@ Track bands, TV shows, movies, and books you care about. Once a week, the app ch
 
 Built for personal use first: low cost to run, SQLite for simplicity, and a clear path to Postgres later if you publish it.
 
+<img width="745" height="779" alt="Screenshot 2026-06-15 at 4 54 44 PM" src="https://github.com/user-attachments/assets/536ccef0-a0b1-406f-8ebf-c817014e09ac" />
+
+
 ## What it does
 
 - **Track items** — bands, TV shows, movies, and books
