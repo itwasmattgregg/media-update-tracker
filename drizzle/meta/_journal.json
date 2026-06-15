@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1777488445772,
+      "tag": "0000_light_carmella_unuscione",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1777489192990,
+      "tag": "0001_giant_mulholland_black",
+      "breakpoints": true
+    }
+  ]
+}
