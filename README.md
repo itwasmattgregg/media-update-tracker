@@ -22,9 +22,18 @@ Push notifications and email are not implemented yet — this is an in-app timel
 | Type | What we check | Example events |
 |------|---------------|----------------|
 | **Band** | [Bandsintown](https://www.bandsintown.com/) (concerts in your city), [MusicBrainz](https://musicbrainz.org/) (albums) | Concert in Austin, album upcoming, album released |
-| **TV show** | [TMDB](https://www.themoviedb.org/) | Show status, season announced, release date set, season released |
-| **Movie** | TMDB | Upcoming release, released |
+| **TV show** | [TMDB](https://www.themoviedb.org/) | Show status, season announced, release date set, season released, next episode air date, episode aired, now streaming on Crunchyroll |
+| **Movie** | TMDB | Upcoming release, released, now streaming on Crunchyroll |
 | **Book** | [Google Books](https://developers.google.com/books) | Publication date set, upcoming, released |
+
+### Anime / Crunchyroll
+
+Crunchyroll has no public API, so anime is tracked through TMDB like any other TV show. Add the show as a **TV show** and the weekly job will:
+
+- Record the latest aired episode and the next scheduled episode (e.g. "S2E1 airs on 2027-01-16").
+- Add a **"Streaming on Crunchyroll (US)"** event the first time TMDB's watch-provider data (from JustWatch) lists the show on Crunchyroll in your region. Crunchyroll channels on other stores (e.g. Amazon Channels) count too.
+
+The region comes from the country in your saved location (a name like "United Kingdom" or a code like `GB`), defaulting to `US`. Set `WATCH_REGION` to override it. Anime titles often collide on TMDB — if the wrong show is matched, pin it with a `tmdb` + `tv:<id>` identity.
 
 You can also attach **custom sources** per item:
 
@@ -115,6 +124,7 @@ Copy `.env.example` to `.env` in **this project's root** (not another repo's `.e
 |----------|----------|-------------|
 | `DATABASE_URL` | No | SQLite file path. Default: `./data/app.db` |
 | `TMDB_API_KEY` | For TV/movies | TMDB **v3 API key** (Settings → API → "API Key (v3 auth)"). **Not** the read access token. |
+| `WATCH_REGION` | No | Two-letter region for Crunchyroll availability (e.g. `US`, `GB`). Default: derived from your saved location's country, else `US` |
 | `BANDSINTOWN_APP_ID` | No | Bandsintown app ID for concert lookups. Default: `media-update-tracker` |
 | `MUSICBRAINZ_USER_AGENT` | No | Identifying user-agent for MusicBrainz. Default: `media-update-tracker/0.1 (personal project)`. Set something like `MyApp/1.0 (you@example.com)` for production use. |
 
