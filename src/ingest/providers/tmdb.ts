@@ -293,7 +293,8 @@ export async function ingestTmdbTrackedItem(params: {
         eventType: 'show_status',
         title: `${it.displayName} — Status: ${status}`,
         summary: null,
-        eventDate: new Date(),
+        // Must stay null: eventDate feeds the canonical hash, so "now" would add a duplicate every run.
+        eventDate: null,
         sourceEntityId: String(details.id),
         sourceUrl: details.homepage ?? `https://www.themoviedb.org/tv/${details.id}`,
         rawKey: `tmdb:tv:${details.id}:status:${status}`,
