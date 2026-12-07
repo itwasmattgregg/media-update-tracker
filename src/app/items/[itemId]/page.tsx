@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 
 import { addIdentity, setEventSeen, setEventUnseen } from '@/app/actions';
 import {
@@ -46,6 +47,7 @@ export default async function ItemPage({
   params: Promise<{ itemId: string }>;
 }) {
   const { itemId } = await params;
+  await connection();
   const userId = await getOrCreateDemoUserId();
 
   const item = await getTrackedItem(userId, itemId);
