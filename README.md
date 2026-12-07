@@ -93,6 +93,39 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+### Self-hosting with Docker
+
+Requires Docker with Compose v2 (`docker compose`).
+
+```bash
+git clone <your-repo-url>
+cd media-update-tracker
+cp .env.example .env   # set TMDB_API_KEY and APP_PASSWORD at minimum
+docker compose up -d --build
+```
+
+Open `http://<your-server>:3000`. Compose runs two containers from the same image:
+
+- **web** — applies database migrations on start, then serves the app.
+- **scheduler** — runs the weekly ingest at `INGEST_DAY` / `INGEST_TIME` (default Sunday 06:00) in the `TZ` time zone (default UTC). Set `INGEST_ON_START=true` to also run it whenever the container starts.
+
+Both share the `app-data` volume, which holds the SQLite database, so your data survives restarts and image rebuilds.
+
+Useful commands:
+
+```bash
+docker compose run --rm scheduler ingest   # run the weekly ingest now
+docker compose logs -f scheduler           # watch ingest output
+git pull && docker compose up -d --build   # update to the latest version
+
+# back up the database (safe while running; don't copy app.db directly — recent writes live in app.db-wal)
+docker compose exec web entrypoint.sh backup && docker compose cp web:/app/data/backup.db ./app-backup.db
+```
+
+**Security:** the app has no user accounts. If anyone else can reach the port, set `APP_PASSWORD` (and optionally `APP_USERNAME`, default `admin`) to require HTTP basic auth. Basic auth sends the password with every request, so put the app behind HTTPS (e.g. Caddy, Traefik, or Tailscale) if it is exposed beyond your home network.
+
+To store the database in a host folder instead of a named volume, replace `app-data:/app/data` with e.g. `./data:/app/data` in both services and run `sudo chown -R 1000:1000 ./data` (the containers run as the non-root `node` user, uid 1000).
+
 ### First-time setup
 
 1. **Set your location** on the dashboard (used for concert matching).
@@ -115,6 +148,12 @@ Copy `.env.example` to `.env` in **this project's root** (not another repo's `.e
 |----------|----------|-------------|
 | `DATABASE_URL` | No | SQLite file path. Default: `./data/app.db` |
 | `TMDB_API_KEY` | For TV/movies | TMDB **v3 API key** (Settings → API → "API Key (v3 auth)"). **Not** the read access token. |
+| `APP_PASSWORD` | No | Enables HTTP basic auth for the whole app when set |
+| `APP_USERNAME` | No | Basic auth username. Default: `admin` |
+| `TZ` | No | (Docker) Time zone for the ingest schedule, e.g. `America/Chicago`. Default: UTC |
+| `INGEST_DAY` / `INGEST_TIME` | No | (Docker) Weekly ingest schedule. Default: `sun` / `06:00` |
+| `INGEST_ON_START` | No | (Docker) `true` to also run the ingest when the scheduler starts |
+| `PORT` | No | (Docker) Host port to publish. Default: `3000` |
 | `BANDSINTOWN_APP_ID` | No | Bandsintown app ID for concert lookups. Default: `media-update-tracker` |
 | `MUSICBRAINZ_USER_AGENT` | No | Identifying user-agent for MusicBrainz. Default: `media-update-tracker/0.1 (personal project)`. Set something like `MyApp/1.0 (you@example.com)` for production use. |
 

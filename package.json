@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
-    "ingest:weekly": "tsx src/worker/weekly.ts"
+    "ingest:weekly": "tsx src/worker/weekly.ts",
+    "build:worker": "esbuild src/worker/weekly.ts src/worker/migrate.ts src/worker/scheduler.ts src/worker/backup.ts --bundle --platform=node --target=node22 --format=cjs --external:better-sqlite3 --outdir=dist --log-level=warning"
   },
   "dependencies": {
     "better-sqlite3": "^12.9.0",
@@ -30,6 +31,7 @@
     "@types/react-dom": "^19",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.10",
+    "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4",
@@ -37,7 +39,7 @@
     "typescript": "^5"
   },
   "overrides": {
-    "esbuild": "^0.28.1",
+    "esbuild": "$esbuild",
     "postcss": "^8.5.10",
     "uuid": "^11.1.1"
   }
