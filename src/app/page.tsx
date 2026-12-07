@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 
 import { addSource, addTrackedItem, removeTrackedItem, saveLocation } from '@/app/actions';
 import {
@@ -18,6 +19,7 @@ const itemTypes = [
 ] as const;
 
 export default async function Home() {
+  await connection();
   const userId = await getOrCreateDemoUserId();
   const location = await getLocation(userId);
   const items = await listTrackedItems(userId);
