@@ -124,9 +124,9 @@ Copy `.env.example` to `.env` in **this project's root** (not another repo's `.e
 |----------|----------|-------------|
 | `DATABASE_URL` | No | SQLite file path. Default: `./data/app.db` |
 | `TMDB_API_KEY` | For TV/movies | TMDB **v3 API key** (Settings → API → "API Key (v3 auth)"). **Not** the read access token. |
-| `WATCH_REGION` | No | Two-letter region for Crunchyroll availability (e.g. `US`, `GB`). Default: derived from your saved location's country, else `US` |
 | `BANDSINTOWN_APP_ID` | No | Bandsintown app ID for concert lookups. Default: `media-update-tracker` |
 | `MUSICBRAINZ_USER_AGENT` | No | Identifying user-agent for MusicBrainz. Default: `media-update-tracker/0.1 (personal project)`. Set something like `MyApp/1.0 (you@example.com)` for production use. |
+| `WATCH_REGION` | No | Two-letter region for Crunchyroll availability (e.g. `US`, `GB`). Default: derived from your saved location's country, else `US` |
 
 Example `.env`:
 
