@@ -70,4 +70,13 @@ RUN chmod +x ./scripts/docker-entrypoint.sh \
 USER nextjs
 EXPOSE 3000
 
+LABEL org.opencontainers.image.title="media-update-tracker" \
+  org.opencontainers.image.description="Personal weekly media update tracker (Next.js + SQLite)" \
+  org.opencontainers.image.source="https://github.com/itwasmattgregg/media-update-tracker" \
+  org.opencontainers.image.licenses="MIT"
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3000/ >/dev/null || exit 1
+
 ENTRYPOINT ["./scripts/docker-entrypoint.sh"]
+

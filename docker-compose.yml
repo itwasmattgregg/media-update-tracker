@@ -1,0 +1,40 @@
+# Self-host Media Update Tracker from a pre-built image.
+#
+# On your build machine / CI:
+#   export IMAGE=docker.io/YOURUSER/media-update-tracker:latest
+#   docker build -t "$IMAGE" .
+#   docker push "$IMAGE"
+#
+# On the server (this file + a .env is enough — no app source required):
+#   cp .env.example .env   # set IMAGE and TMDB_API_KEY
+#   docker compose pull
+#   docker compose up -d
+#
+# SQLite lives on the named volume. Keep a single replica.
+
+services:
+  media-update-tracker:
+    image: ${IMAGE:?Set IMAGE in .env to your registry/repo:tag}
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      DATABASE_URL: /data/app.db
+      ENABLE_CRON: ${ENABLE_CRON:-1}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      BANDSINTOWN_APP_ID: ${BANDSINTOWN_APP_ID:-media-update-tracker}
+      MUSICBRAINZ_USER_AGENT: ${MUSICBRAINZ_USER_AGENT:-media-update-tracker/0.1 (personal project)}
+    volumes:
+      - media_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+volumes:
+  media_data:
