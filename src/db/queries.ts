@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { connection } from 'next/server';
 
 import { db } from './client';
 
@@ -17,6 +18,10 @@ import {
 const DEMO_USER_ID = 'demo-user';
 
 export async function getOrCreateDemoUserId() {
+  // better-sqlite3 queries finish during prerender; wait for a real request
+  // so `next build` (e.g. Docker/Fly) does not require a migrated DB.
+  await connection();
+
   const existing = await db
     .select({ id: users.id })
     .from(users)
