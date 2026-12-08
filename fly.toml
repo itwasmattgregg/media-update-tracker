@@ -1,46 +1,44 @@
-# Fly.io app config for Media Update Tracker (Next.js + SQLite).
-# Create the app once with: fly launch --no-deploy
-# Then set secrets and deploy: fly secrets set TMDB_API_KEY=... && fly deploy
+# fly.toml app configuration file generated for media-update-tracker on 2026-12-08T19:22:49Z
 #
-# Keep exactly one Machine — SQLite volumes are single-writer / single-mount.
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
 
-app = "media-update-tracker"
-primary_region = "ord"
+app = 'media-update-tracker'
+primary_region = 'sjc'
 
 [build]
-
 [env]
-  HOSTNAME = "0.0.0.0"
-  PORT = "3000"
-  DATABASE_URL = "/data/app.db"
-  NODE_ENV = "production"
-  ENABLE_CRON = "1"
+  DATABASE_URL = '/data/app.db'
+  ENABLE_CRON = '1'
+  HOSTNAME = '0.0.0.0'
+  NODE_ENV = 'production'
+  PORT = '3000'
+
+[[mounts]]
+  source = 'media_data'
+  destination = '/data'
+  initial_size = '1gb'
+  auto_extend_size_threshold = 80
+  auto_extend_size_increment = '1gb'
+  auto_extend_size_limit = '5gb'
 
 [http_service]
   internal_port = 3000
   force_https = true
-  # Stay up so the in-container weekly cron can fire (SQLite lives on this Machine).
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
-  processes = ["app"]
+  processes = ['app']
 
   [[http_service.checks]]
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "30s"
-    method = "GET"
-    path = "/"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '30s'
+    method = 'GET'
+    path = '/'
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
+  size = 'shared-cpu-1x'
+  memory = '512mb'
+  cpu_kind = 'shared'
   cpus = 1
-
-[mounts]
-  source = "media_data"
-  destination = "/data"
-  initial_size = "1gb"
-  auto_extend_size_threshold = 80
-  auto_extend_size_increment = "1gb"
-  auto_extend_size_limit = "5gb"
