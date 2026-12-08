@@ -22,6 +22,7 @@ function computeStatus(
     'concert',
     'album_upcoming',
     'season_release_date_set',
+    'episode_air_date_set',
     'movie_upcoming',
     'book_upcoming',
     'calendar_event',
