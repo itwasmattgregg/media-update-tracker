@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Native addon used by the Drizzle SQLite client.
+  serverExternalPackages: ["better-sqlite3"],
 };
 
 export default nextConfig;

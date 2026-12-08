@@ -1,0 +1,3 @@
+# Weekly ingest — Mondays at 14:00 UTC (08:00 CST / 09:00 CDT America/Chicago).
+# Runs in the same Machine as the web process so it can write to the SQLite volume.
+0 14 * * 1 cd /app && npx tsx src/worker/weekly.ts

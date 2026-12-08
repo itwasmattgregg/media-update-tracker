@@ -174,14 +174,62 @@ drizzle/            # SQL migrations
 data/               # SQLite database (gitignored)
 ```
 
-## Deployment notes
+## Deploy on Fly.io
 
-This app is designed to be cheap on something like [Fly.io](https://fly.io/):
+This repo includes a `Dockerfile` and `fly.toml` for a single-Machine deploy with SQLite on a volume and a weekly ingest cron (via [supercronic](https://github.com/aptible/supercronic) in the same Machine).
 
-- Run **one instance** while on SQLite (single-writer).
-- Mount a **volume** at `./data` for the SQLite file.
-- Schedule `npm run ingest:weekly` once per week (Fly Machines cron or similar).
-- When you need multi-user scale or concurrent writes, migrate to Postgres — the schema is kept portable.
+### Why one Machine?
+
+SQLite is single-writer, and Fly volumes mount to **one** Machine. The weekly job must run on that same Machine so it can read/write `/data/app.db`. Do not scale past `1`.
+
+### First deploy
+
+1. Install the [Fly CLI](https://fly.io/docs/flyctl/install/) and sign in (`fly auth login`).
+2. From this repo:
+
+   ```bash
+   fly launch --no-deploy
+   ```
+
+   Accept or edit the app name in `fly.toml`. Region `ord` (Chicago) is the default; change `primary_region` if you prefer another.
+
+3. Set secrets (at least TMDB if you track TV/movies):
+
+   ```bash
+   fly secrets set TMDB_API_KEY=your_v3_api_key_here
+   # optional:
+   # fly secrets set BANDSINTOWN_APP_ID=... MUSICBRAINZ_USER_AGENT='MyApp/1.0 (you@email.com)'
+   ```
+
+4. Deploy (creates the `media_data` volume on first deploy via `initial_size`):
+
+   ```bash
+   fly deploy
+   ```
+
+5. Confirm a single Machine:
+
+   ```bash
+   fly scale count 1
+   fly status
+   ```
+
+On boot the container runs migrations, starts supercronic, then `next start`. The cron schedule is Mondays at **14:00 UTC** (08:00 CST / 09:00 CDT). Edit `crontab` to change it.
+
+### Useful commands
+
+```bash
+fly logs
+fly ssh console -C 'npx tsx src/worker/weekly.ts'   # run ingest now
+fly ssh console -C 'npx tsx src/db/migrate.ts'      # re-run migrations
+fly volumes list
+```
+
+### Notes
+
+- `DATABASE_URL` defaults to `/data/app.db` in `fly.toml` (volume mount).
+- Set `ENABLE_CRON=0` if you want to disable the in-container scheduler temporarily.
+- When you need multi-user scale or concurrent writers, migrate to Postgres — the schema is kept portable.
 
 ## Current limitations
 
