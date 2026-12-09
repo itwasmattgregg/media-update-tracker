@@ -61,8 +61,8 @@ flowchart LR
   Detail --> States
 ```
 
-1. You add items and optional custom source URLs in the UI.
-2. The weekly worker (`npm run ingest:weekly`) loads each item, calls the relevant providers, and upserts **events**.
+1. You add items in the UI. Each type gets a built-in API source automatically (TMDB for TV/movies, Bandsintown + MusicBrainz for bands, Google Books for books). You can also attach optional custom RSS/iCal/scrape URLs.
+2. Run ingest from the dashboard (**Run ingest now**) or via `npm run ingest:weekly`. The job loads each item, calls the relevant providers, and upserts **events**.
 3. Events are deduplicated by a **canonical hash** per tracked item — if the same update is seen again, `last_seen_at` is refreshed but no duplicate row is created.
 4. The UI shows unseen counts and lets you mark events as seen.
 
@@ -99,7 +99,7 @@ Open [http://localhost:3000](http://localhost:3000).
 2. **Add tracked items** — e.g. a band, show, movie, or book title.
 3. **Optional:** add custom RSS/iCal/scrape sources on an item.
 4. **Optional:** set `TMDB_API_KEY` in `.env` if you track TV shows or movies (see below).
-5. **Run the ingest job** manually to populate events:
+5. **Run ingest** from the dashboard (**Run ingest now**), or manually:
 
    ```bash
    npm run ingest:weekly

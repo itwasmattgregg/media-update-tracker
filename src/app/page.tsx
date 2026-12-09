@@ -1,7 +1,14 @@
 import Link from 'next/link';
 
-import { addSource, addTrackedItem, removeTrackedItem, saveLocation } from '@/app/actions';
 import {
+  addSource,
+  addTrackedItem,
+  removeTrackedItem,
+  runIngestNow,
+  saveLocation,
+} from '@/app/actions';
+import {
+  ensureDefaultSourcesForUser,
   getLocation,
   countUnseenEvents,
   getOrCreateDemoUserId,
@@ -17,8 +24,14 @@ const itemTypes = [
   { id: 'book', label: 'Book' },
 ] as const;
 
+function sourceLabel(source: { kind: string; provider: string | null }) {
+  if (source.kind === 'api' && source.provider) return source.provider;
+  return source.kind;
+}
+
 export default async function Home() {
   const userId = await getOrCreateDemoUserId();
+  await ensureDefaultSourcesForUser(userId);
   const location = await getLocation(userId);
   const items = await listTrackedItems(userId);
   const latestRun = await getLatestJobRun('weekly_ingest');
@@ -31,6 +44,7 @@ export default async function Home() {
   );
   const sourcesByItemId = new Map(perItem.map((x) => [x.itemId, x.sources] as const));
   const unseenByItemId = new Map(perItem.map((x) => [x.itemId, x.unseenCount] as const));
+  const tmdbConfigured = Boolean(process.env.TMDB_API_KEY?.trim());
 
   return (
     <div className="min-h-dvh bg-zinc-50 font-sans text-zinc-900 dark:bg-black dark:text-zinc-50">
@@ -77,9 +91,16 @@ export default async function Home() {
         </section>
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Last weekly run
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              Last weekly run
+            </h2>
+            <form action={runIngestNow}>
+              <button className="h-9 rounded-xl bg-zinc-900 px-3 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black">
+                Run ingest now
+              </button>
+            </form>
+          </div>
           <div className="mt-3 text-sm text-zinc-700 dark:text-zinc-300">
             {latestRun ? (
               <div className="space-y-1">
@@ -100,9 +121,15 @@ export default async function Home() {
               </div>
             ) : (
               <div className="text-zinc-600 dark:text-zinc-400">
-                No runs recorded yet. Run <span className="font-mono">npm run ingest:weekly</span>.
+                No runs recorded yet. Use <span className="font-medium">Run ingest now</span> or{' '}
+                <span className="font-mono">npm run ingest:weekly</span>.
               </div>
             )}
+            {!tmdbConfigured ? (
+              <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
+                TMDB_API_KEY is not set — TV/movie ingest will be skipped until you add a v3 API key.
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -144,54 +171,56 @@ export default async function Home() {
                 Nothing tracked yet.
               </div>
             ) : (
-              items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col gap-3 p-4"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/items/${item.id}`}
-                        className="block truncate text-sm font-medium underline-offset-2 hover:underline"
-                      >
-                        {item.displayName}
-                      </Link>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {item.type} · {(sourcesByItemId.get(item.id)?.length ?? 0)} sources ·{' '}
-                        {unseenByItemId.get(item.id) ?? 0} new
+              items.map((item) => {
+                const sources = sourcesByItemId.get(item.id) ?? [];
+                const labels = sources.map(sourceLabel).join(', ') || 'none';
+                return (
+                  <div key={item.id} className="flex flex-col gap-3 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/items/${item.id}`}
+                          className="block truncate text-sm font-medium underline-offset-2 hover:underline"
+                        >
+                          {item.displayName}
+                        </Link>
+                        <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                          {item.type} · {sources.length} source
+                          {sources.length === 1 ? '' : 's'} ({labels}) ·{' '}
+                          {unseenByItemId.get(item.id) ?? 0} new
+                        </div>
                       </div>
+                      <form action={removeTrackedItem}>
+                        <input type="hidden" name="trackedItemId" value={item.id} />
+                        <button className="h-9 rounded-xl border border-zinc-200 px-3 text-sm hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900">
+                          Remove
+                        </button>
+                      </form>
                     </div>
-                    <form action={removeTrackedItem}>
+
+                    <form action={addSource} className="flex flex-col gap-2 sm:flex-row">
                       <input type="hidden" name="trackedItemId" value={item.id} />
-                      <button className="h-9 rounded-xl border border-zinc-200 px-3 text-sm hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900">
-                        Remove
+                      <select
+                        name="kind"
+                        defaultValue="rss"
+                        className="h-9 rounded-xl border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-800 dark:bg-black"
+                      >
+                        <option value="rss">RSS/Atom</option>
+                        <option value="ics">iCal (.ics)</option>
+                        <option value="scrape">Scrape (page change)</option>
+                      </select>
+                      <input
+                        name="url"
+                        placeholder="Custom source URL (optional)"
+                        className="h-9 flex-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-800 dark:bg-black"
+                      />
+                      <button className="h-9 rounded-xl bg-zinc-900 px-3 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black">
+                        Add custom source
                       </button>
                     </form>
                   </div>
-
-                  <form action={addSource} className="flex flex-col gap-2 sm:flex-row">
-                    <input type="hidden" name="trackedItemId" value={item.id} />
-                    <select
-                      name="kind"
-                      defaultValue="rss"
-                      className="h-9 rounded-xl border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-800 dark:bg-black"
-                    >
-                      <option value="rss">RSS/Atom</option>
-                      <option value="ics">iCal (.ics)</option>
-                      <option value="scrape">Scrape (page change)</option>
-                    </select>
-                    <input
-                      name="url"
-                      placeholder="Source URL"
-                      className="h-9 flex-1 rounded-xl border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-800 dark:bg-black"
-                    />
-                    <button className="h-9 rounded-xl bg-zinc-900 px-3 text-sm font-medium text-white dark:bg-zinc-100 dark:text-black">
-                      Add source
-                    </button>
-                  </form>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </section>
