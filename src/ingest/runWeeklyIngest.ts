@@ -2,7 +2,7 @@ import { desc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db/client';
 import { jobRunItems, jobRuns, trackedItems } from '@/db/schema';
-import { getOrCreateDemoUserId } from '@/db/queries';
+import { ensureDemoUserId } from '@/db/queries';
 import { ingestSourcesForTrackedItem } from '@/ingest/ingestSourcesForItem';
 import { ingestBandTrackedItem } from '@/ingest/providers/band';
 import { ingestBookTrackedItem } from '@/ingest/providers/books';
@@ -25,7 +25,7 @@ export async function runWeeklyIngest(options?: {
   envFileExists?: boolean;
 }): Promise<WeeklyIngestSummary> {
   const startedAt = Date.now();
-  const userId = await getOrCreateDemoUserId();
+  const userId = await ensureDemoUserId();
   const jobRunId = crypto.randomUUID();
   const tmdbConfigured = Boolean(process.env.TMDB_API_KEY?.trim());
 

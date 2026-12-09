@@ -12,7 +12,6 @@ import {
   markEventUnseen,
   upsertLocation,
 } from '@/db/queries';
-import { runWeeklyIngest } from '@/ingest/runWeeklyIngest';
 
 export async function saveLocation(formData: FormData) {
   const userId = await getOrCreateDemoUserId();
@@ -42,6 +41,9 @@ export async function addTrackedItem(formData: FormData) {
 }
 
 export async function runIngestNow() {
+  // Dynamic import keeps the heavy ingest/SQLite graph out of page module evaluation
+  // during `next build` (static import here breaks Fly/Docker builds).
+  const { runWeeklyIngest } = await import('@/ingest/runWeeklyIngest');
   await runWeeklyIngest();
   revalidatePath('/');
 }

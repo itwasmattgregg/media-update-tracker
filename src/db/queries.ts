@@ -18,16 +18,7 @@ import {
 
 const DEMO_USER_ID = 'demo-user';
 
-export async function getOrCreateDemoUserId() {
-  // During `next build` prerender, delay DB access until a real request so
-  // Docker/Fly builds do not require a migrated DB. Outside Next (CLI ingest),
-  // there is no request store — skip and touch SQLite immediately.
-  try {
-    await connection();
-  } catch {
-    // CLI / worker context
-  }
-
+export async function ensureDemoUserId() {
   const existing = await db
     .select({ id: users.id })
     .from(users)
@@ -38,6 +29,14 @@ export async function getOrCreateDemoUserId() {
 
   await db.insert(users).values({ id: DEMO_USER_ID, email: null });
   return DEMO_USER_ID;
+}
+
+export async function getOrCreateDemoUserId() {
+  // better-sqlite3 queries finish during prerender; wait for a real request
+  // so `next build` (e.g. Docker/Fly) does not require a migrated DB.
+  // Do not catch connection() — Next uses that signal to skip build-time DB access.
+  await connection();
+  return ensureDemoUserId();
 }
 
 export async function getLocation(userId: string) {
