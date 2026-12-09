@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { connection } from 'next/server';
 
 import { db } from './client';
+import { defaultApiSourcesForType } from './defaultSources';
 
 import {
   eventStates,
@@ -18,9 +19,14 @@ import {
 const DEMO_USER_ID = 'demo-user';
 
 export async function getOrCreateDemoUserId() {
-  // better-sqlite3 queries finish during prerender; wait for a real request
-  // so `next build` (e.g. Docker/Fly) does not require a migrated DB.
-  await connection();
+  // During `next build` prerender, delay DB access until a real request so
+  // Docker/Fly builds do not require a migrated DB. Outside Next (CLI ingest),
+  // there is no request store — skip and touch SQLite immediately.
+  try {
+    await connection();
+  } catch {
+    // CLI / worker context
+  }
 
   const existing = await db
     .select({ id: users.id })
@@ -78,6 +84,24 @@ export async function listTrackedItems(userId: string) {
     .orderBy(desc(trackedItems.createdAt));
 }
 
+async function insertDefaultSources(trackedItemId: string, type: string) {
+  const defaults = defaultApiSourcesForType(type);
+  for (const src of defaults) {
+    await db
+      .insert(itemSources)
+      .values({
+        id: crypto.randomUUID(),
+        trackedItemId,
+        kind: src.kind,
+        provider: src.provider,
+        url: src.url,
+        enabled: true,
+        configJson: null,
+      })
+      .onConflictDoNothing();
+  }
+}
+
 export async function createTrackedItem(
   userId: string,
   input: { type: string; displayName: string },
@@ -89,7 +113,20 @@ export async function createTrackedItem(
     type: input.type,
     displayName: input.displayName,
   });
+  await insertDefaultSources(id, input.type);
   return id;
+}
+
+/** Backfill built-in API sources for items created before defaults existed. */
+export async function ensureDefaultSourcesForUser(userId: string) {
+  const items = await db
+    .select({ id: trackedItems.id, type: trackedItems.type })
+    .from(trackedItems)
+    .where(and(eq(trackedItems.userId, userId), isNull(trackedItems.archivedAt)));
+
+  for (const item of items) {
+    await insertDefaultSources(item.id, item.type);
+  }
 }
 
 export async function listItemSources(userId: string, trackedItemId: string) {

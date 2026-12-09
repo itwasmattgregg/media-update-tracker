@@ -12,6 +12,7 @@ import {
   markEventUnseen,
   upsertLocation,
 } from '@/db/queries';
+import { runWeeklyIngest } from '@/ingest/runWeeklyIngest';
 
 export async function saveLocation(formData: FormData) {
   const userId = await getOrCreateDemoUserId();
@@ -37,6 +38,11 @@ export async function addTrackedItem(formData: FormData) {
   if (!type || !displayName) return;
 
   await createTrackedItem(userId, { type, displayName });
+  revalidatePath('/');
+}
+
+export async function runIngestNow() {
+  await runWeeklyIngest();
   revalidatePath('/');
 }
 
