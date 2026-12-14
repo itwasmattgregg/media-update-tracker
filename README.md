@@ -174,9 +174,45 @@ drizzle/            # SQL migrations
 data/               # SQLite database (gitignored)
 ```
 
+## Self-host with Docker
+
+The image migrates SQLite on boot, starts the weekly ingest cron (supercronic), then runs Next.js. Persist `/data` so the DB survives recreates. Run **one** replica only (SQLite single-writer).
+
+### 1. Build and push to your registry
+
+```bash
+export IMAGE=docker.io/YOURUSER/media-update-tracker:latest   # or ghcr.io/...
+docker build -t "$IMAGE" .
+docker push "$IMAGE"
+```
+
+### 2. On the server
+
+Copy only `docker-compose.yml` and a `.env` (from `.env.example`):
+
+```bash
+# .env
+IMAGE=docker.io/YOURUSER/media-update-tracker:latest
+TMDB_API_KEY=your_v3_api_key_here
+HOST_PORT=3000
+```
+
+```bash
+docker compose pull
+docker compose up -d
+docker compose logs -f
+```
+
+App: `http://YOUR_SERVER:3000`. Data volume: `media_data` → `/data/app.db`.
+
+```bash
+docker compose exec media-update-tracker npx tsx src/worker/weekly.ts   # ingest now
+docker compose down                                                     # stop (keeps volume)
+```
+
 ## Deploy on Fly.io
 
-This repo includes a `Dockerfile` and `fly.toml` for a single-Machine deploy with SQLite on a volume and a weekly ingest cron (via [supercronic](https://github.com/aptible/supercronic) in the same Machine).
+This repo includes a `Dockerfile` and `fly.toml` for a single-Machine deploy with SQLite on a volume and a weekly ingest cron (via [supercronic](https://github.com/aptible/supercronic) in the same Machine). The same image works for self-hosting via `docker-compose.yml`.
 
 ### Why one Machine?
 
