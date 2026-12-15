@@ -1,12 +1,13 @@
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db/client';
-import { itemIdentities, trackedItems } from '@/db/schema';
+import { itemIdentities, trackedItems, userLocations } from '@/db/schema';
 
 import { ingestLog } from '../log';
 import type { IngestedEvent } from '../types';
 import { normalizeText } from '../normalize';
 import { upsertItemEvent } from '../upsertEvents';
+import { resolveWatchRegion } from '../watchRegion';
 
 function tmdbKey() {
   return process.env.TMDB_API_KEY ?? null;
@@ -21,6 +22,7 @@ export type TmdbIngestResult =
       eventsWritten: number;
       status?: string;
       seasonCount?: number;
+      crunchyroll?: CrunchyrollAvailability;
     }
   | {
       ok: false;
@@ -39,12 +41,42 @@ type TmdbSearchResponse<T> = { results?: T[] };
 type TmdbTvSearchResult = { id: number; name: string; first_air_date?: string };
 type TmdbMovieSearchResult = { id: number; title: string; release_date?: string };
 
+type TmdbEpisodeSummary = {
+  season_number: number;
+  episode_number: number;
+  air_date?: string | null;
+  name?: string | null;
+};
+
 type TmdbTvDetails = {
   id: number;
   name: string;
   status?: string;
   seasons?: Array<{ season_number: number; air_date?: string | null; name?: string }>;
   homepage?: string | null;
+  last_episode_to_air?: TmdbEpisodeSummary | null;
+  next_episode_to_air?: TmdbEpisodeSummary | null;
+};
+
+type TmdbWatchProvider = { provider_id: number; provider_name: string };
+
+type TmdbWatchProvidersResponse = {
+  results?: Record<
+    string,
+    {
+      link?: string;
+      flatrate?: TmdbWatchProvider[];
+      free?: TmdbWatchProvider[];
+      ads?: TmdbWatchProvider[];
+    }
+  >;
+};
+
+export type CrunchyrollAvailability = {
+  region: string;
+  available: boolean;
+  providerNames?: string[];
+  error?: string;
 };
 
 type TmdbMovieDetails = {
@@ -159,6 +191,101 @@ function seasonEvent(displayName: string, s: { season_number: number; air_date?:
     eventDate: airDate,
     canonicalKeyParts: { season: s.season_number, state: 'released', date: s.air_date ?? null },
   } satisfies IngestedEvent;
+}
+
+function episodeEvent(displayName: string, ep: TmdbEpisodeSummary): IngestedEvent | null {
+  const airDate = ep.air_date ? parseDateOnly(ep.air_date) : null;
+  if (!airDate) return null;
+
+  const code = `S${ep.season_number}E${ep.episode_number}`;
+  const summary = ep.name?.trim() ? `“${ep.name.trim()}”` : null;
+
+  if (airDate.getTime() > Date.now()) {
+    return {
+      eventType: 'episode_air_date_set',
+      title: `${displayName} — ${code} airs on ${ep.air_date}`,
+      summary,
+      eventDate: airDate,
+      canonicalKeyParts: {
+        season: ep.season_number,
+        episode: ep.episode_number,
+        state: 'air_date_set',
+        date: ep.air_date,
+      },
+    };
+  }
+
+  return {
+    eventType: 'episode_aired',
+    title: `${displayName} — ${code} aired`,
+    summary: summary ? `${summary} · Air date: ${ep.air_date}` : `Air date: ${ep.air_date}`,
+    eventDate: airDate,
+    canonicalKeyParts: { season: ep.season_number, episode: ep.episode_number, state: 'aired' },
+  };
+}
+
+async function getUserCountry(userId: string) {
+  const rows = await db
+    .select({ country: userLocations.country })
+    .from(userLocations)
+    .where(eq(userLocations.userId, userId))
+    .limit(1);
+  return rows[0]?.country ?? null;
+}
+
+/**
+ * TMDB's watch-provider data (sourced from JustWatch) is the only stable way to
+ * know whether a title streams on Crunchyroll; Crunchyroll has no public API.
+ */
+async function ingestCrunchyrollAvailability(params: {
+  userId: string;
+  trackedItemId: string;
+  displayName: string;
+  kind: 'tv' | 'movie';
+  tmdbId: number;
+}): Promise<{ availability: CrunchyrollAvailability; eventsWritten: number }> {
+  const region = resolveWatchRegion(await getUserCountry(params.userId));
+  const { data, error } = await tmdbGet<TmdbWatchProvidersResponse>(
+    `/${params.kind}/${params.tmdbId}/watch/providers`,
+    {},
+    { trackedItemId: params.trackedItemId, displayName: params.displayName },
+  );
+
+  if (!data) {
+    return { availability: { region, available: false, error }, eventsWritten: 0 };
+  }
+
+  const entry = data.results?.[region];
+  const offers = [...(entry?.flatrate ?? []), ...(entry?.free ?? []), ...(entry?.ads ?? [])];
+  const providerNames = [
+    ...new Set(
+      offers.filter((p) => /crunchyroll/i.test(p.provider_name)).map((p) => p.provider_name),
+    ),
+  ];
+
+  if (!providerNames.length) {
+    return { availability: { region, available: false }, eventsWritten: 0 };
+  }
+
+  await upsertItemEvent({
+    trackedItemId: params.trackedItemId,
+    provider: 'tmdb',
+    event: {
+      eventType: 'streaming_available',
+      title: `${params.displayName} — Streaming on Crunchyroll (${region})`,
+      summary: providerNames.length > 1 || providerNames[0] !== 'Crunchyroll'
+        ? `Via ${providerNames.join(', ')}`
+        : null,
+      eventDate: null,
+      sourceEntityId: `${params.tmdbId}:watch:${region}:crunchyroll`,
+      // sourceUrl feeds the canonical hash, so build it ourselves rather than trusting entry.link to stay stable.
+      sourceUrl: `https://www.themoviedb.org/${params.kind}/${params.tmdbId}/watch?locale=${region}`,
+      rawKey: `tmdb:${params.kind}:${params.tmdbId}:watch:${region}:crunchyroll`,
+      canonicalKeyParts: { provider: 'crunchyroll', region },
+    },
+  });
+
+  return { availability: { region, available: true, providerNames }, eventsWritten: 1 };
 }
 
 export async function ingestTmdbTrackedItem(params: {
@@ -293,7 +420,8 @@ export async function ingestTmdbTrackedItem(params: {
         eventType: 'show_status',
         title: `${it.displayName} — Status: ${status}`,
         summary: null,
-        eventDate: new Date(),
+        // Must stay null: eventDate feeds the canonical hash, so "now" would add a duplicate every run.
+        eventDate: null,
         sourceEntityId: String(details.id),
         sourceUrl: details.homepage ?? `https://www.themoviedb.org/tv/${details.id}`,
         rawKey: `tmdb:tv:${details.id}:status:${status}`,
@@ -318,6 +446,34 @@ export async function ingestTmdbTrackedItem(params: {
       eventsWritten += 1;
     }
 
+    const episodes = [details.last_episode_to_air, details.next_episode_to_air].filter(
+      (ep): ep is TmdbEpisodeSummary => Boolean(ep),
+    );
+    for (const ep of episodes) {
+      const ev = episodeEvent(it.displayName, ep);
+      if (!ev) continue;
+      await upsertItemEvent({
+        trackedItemId: it.id,
+        provider: 'tmdb',
+        event: {
+          ...ev,
+          sourceEntityId: `${details.id}:season:${ep.season_number}:episode:${ep.episode_number}`,
+          sourceUrl: `https://www.themoviedb.org/tv/${details.id}/season/${ep.season_number}/episode/${ep.episode_number}`,
+          rawKey: `tmdb:tv:${details.id}:s${ep.season_number}e${ep.episode_number}:${ep.air_date}`,
+        },
+      });
+      eventsWritten += 1;
+    }
+
+    const crunchyroll = await ingestCrunchyrollAvailability({
+      userId: params.userId,
+      trackedItemId: it.id,
+      displayName: it.displayName,
+      kind: 'tv',
+      tmdbId: id,
+    });
+    eventsWritten += crunchyroll.eventsWritten;
+
     const result = {
       ok: true as const,
       kind: 'tv' as const,
@@ -326,6 +482,7 @@ export async function ingestTmdbTrackedItem(params: {
       eventsWritten,
       status,
       seasonCount: seasons.length,
+      crunchyroll: crunchyroll.availability,
     };
 
     ingestLog({ msg: 'tmdb_ingest_ok', trackedItemId: it.id, displayName: it.displayName, ...result });
@@ -361,6 +518,15 @@ export async function ingestTmdbTrackedItem(params: {
   await upsertItemEvent({ trackedItemId: it.id, provider: 'tmdb', event: ev });
   eventsWritten += 1;
 
+  const crunchyroll = await ingestCrunchyrollAvailability({
+    userId: params.userId,
+    trackedItemId: it.id,
+    displayName: it.displayName,
+    kind: 'movie',
+    tmdbId: id,
+  });
+  eventsWritten += crunchyroll.eventsWritten;
+
   const result = {
     ok: true as const,
     kind: 'movie' as const,
@@ -368,6 +534,7 @@ export async function ingestTmdbTrackedItem(params: {
     matchedLabel,
     eventsWritten,
     status,
+    crunchyroll: crunchyroll.availability,
   };
 
   ingestLog({ msg: 'tmdb_ingest_ok', trackedItemId: it.id, displayName: it.displayName, ...result });
